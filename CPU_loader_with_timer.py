@@ -1,17 +1,20 @@
-import ctypes
 import os
-import platform
-import statistics
-import subprocess
 import sys
 import time
+import ctypes
+import platform
+import subprocess
+import statistics
+
+from typing import Any
 from dataclasses import dataclass
 from multiprocessing import Process
 from multiprocessing.sharedctypes import RawArray, RawValue
-from typing import Any
 
 CounterArray = Any
-StopFlag = Any
+StopFlag     = Any
+ 
+# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -188,6 +191,14 @@ class CPUStressTester:
             except Exception:
                 pass
         return logical
+
+    @staticmethod
+    def _row(label: str, value: str, val_w: int = 25) -> str:
+        """Format a table row.
+        ``label`` is left‑aligned in 32‑character width, ``value`` is right‑aligned in
+        ``val_w`` characters.
+        """
+        return f"{label:<32} {value:>{val_w}}"
 
     """Stress-tests the CPU with lock-free per-worker counters and tracks stability
 
@@ -388,52 +399,77 @@ class CPUStressTester:
             min_perf_pct=perf_metrics["min"],
         )
 
-    @staticmethod
-    def _print_report(report: StressTestReport) -> None:
-        """Print a formatted summary report to stdout"""
-
+    def _print_report(self, report: StressTestReport) -> None:
+        """Pretty-print a :class:`~StressTestReport` instance.
+        """
         width = 58
         val_w = 25
+        # Delegate to sub‑methods for readability
+        CPUStressTester._print_header(report, width, val_w)
+        CPUStressTester._print_rate_section(report, width, val_w)
+        CPUStressTester._print_perf_section(report, width, val_w)
+        CPUStressTester._print_footer(width)
+        CPUStressTester._print_footer(width)
 
-        def row(label: str, value: str) -> str:
-            return f"{label:<32} {value:>{val_w}}"
-
+    # ---------------------------------------------------------------------
+    @staticmethod
+    def _print_header(report: StressTestReport, width: int, val_w: int) -> None:
+        """Print the initial block of the report."""
         print("\n" + "=" * width)
         print(f"{'STRESS TEST SUMMARY':^{width}}")
         print("=" * width)
-        print(row("OS / Python:", f"{report.os_name} / {report.python_version}"))
-        print(row("Physical Cores / Logical:", f"{report.physical_cores} / {report.logical_threads}"))
-        print(row("Active Workers / Elapsed:", f"{report.workers} / {report.elapsed_seconds:.2f}s"))
-        print(row("Total Iterations:", f"{report.total_iterations:,}"))
-        print(row("Effective Avg Rate:", f"{report.effective_rate:,.0f}/s"))
-        print(row("Baseline Speed:", f"{report.baseline_speed:,.0f}/s"))
-        print(row("Final Interval Speed:", f"{report.final_interval_speed:,}/s"))
+        print(CPUStressTester._row("OS / Python:", f"{report.os_name} / {report.python_version}", val_w))
+        print(CPUStressTester._row("Physical Cores / Logical:", f"{report.physical_cores} / {report.logical_threads}", val_w))
+        print(CPUStressTester._row("Active Workers / Elapsed:", f"{report.workers} / {report.elapsed_seconds:.2f}s", val_w))
+        print(CPUStressTester._row("Total Iterations:", f"{report.total_iterations:,}", val_w))
+        print(CPUStressTester._row("Effective Avg Rate:", f"{report.effective_rate:,.0f}/s", val_w))
+        print(CPUStressTester._row("Baseline Speed:", f"{report.baseline_speed:,.0f}/s", val_w))
+        print(CPUStressTester._row("Final Interval Speed:", f"{report.final_interval_speed:,}/s", val_w))
 
+    @staticmethod
+    def _print_rate_section(report: StressTestReport, width: int, val_w: int) -> None:
+        """Print the rate statistics if they are available."""
         if report.min_rate is not None and report.median_rate is not None and report.max_rate is not None:
             print("-" * width)
             print(
-                row(
+                CPUStressTester._row(
                     "Min / Median / Max Rate:",
                     f"{report.min_rate:,} / {report.median_rate:,.0f} / {report.max_rate:,}",
+                    val_w,
                 )
             )
             cv_text = f"{report.jitter_cv_pct:.2f}%" if report.jitter_cv_pct is not None else "n/a"
-            print(row("Rate Jitter (CV):", cv_text))
+            print(CPUStressTester._row("Rate Jitter (CV):", cv_text, val_w))
 
+    @staticmethod
+    def _print_perf_section(report: StressTestReport, width: int, val_w: int) -> None:
+        """Print performance metrics or a baseline status message."""
         print("-" * width)
         if (
                 report.avg_perf_pct is not None
                 and report.tail_avg_perf_pct is not None
                 and report.min_perf_pct is not None
         ):
-            print(row("Avg Performance vs Base:", f"{report.avg_perf_pct:.2f}%"))
-            print(row("Tail Avg (Final ~20%):", f"{report.tail_avg_perf_pct:.2f}%"))
-            print(row("Min Performance vs Base:", f"{report.min_perf_pct:.2f}%"))
-            print(row("Peak Drop vs Base:", f"{100.0 - report.min_perf_pct:.2f}%"))
-            print(row("Sustained Drop (Tail):", f"{100.0 - report.tail_avg_perf_pct:.2f}%"))
+            print(CPUStressTester._row("Avg Performance vs Base:", f"{report.avg_perf_pct:.2f}%", val_w))
+            print(CPUStressTester._row("Tail Avg (Final ~20%):", f"{report.tail_avg_perf_pct:.2f}%", val_w))
+            print(CPUStressTester._row("Min Performance vs Base:", f"{report.min_perf_pct:.2f}%", val_w))
+            print(CPUStressTester._row("Peak Drop vs Base:", f"{100.0 - report.min_perf_pct:.2f}%", val_w))
+            print(CPUStressTester._row("Sustained Drop (Tail):", f"{100.0 - report.tail_avg_perf_pct:.2f}%", val_w))
         else:
-            print(row("Baseline Status:", "Not enough samples collected"))
+            print(CPUStressTester._row("Baseline Status:", "Not enough samples collected", val_w))
         print("=" * width)
+
+    @staticmethod
+    def _print_footer(width: int) -> None:
+        """Placeholder for any footer logic.
+
+        The original implementation printed the final separator line in
+        :py:meth:`_print_perf_section`.  The method is kept to preserve the
+        refactoring structure and to allow future extension without
+        touching the main report logic.
+        """
+        # No additional output is needed currently.
+        pass
 
     def _setup_test(self) -> None:
         """Initialize test state and print header"""
@@ -457,10 +493,8 @@ class CPUStressTester:
         next_tick: float = self._start_time + 1.0
 
         while True:
-            now: float = time.monotonic()
-            sleep_for: float = next_tick - now
-            if sleep_for > 0:
-                time.sleep(sleep_for)
+            # Sleep until the next second‑mark tick.
+            self._wait_for_next_tick(next_tick)
             next_tick += 1.0
 
             elapsed: float = time.monotonic() - self._start_time
@@ -474,26 +508,63 @@ class CPUStressTester:
             if elapsed >= self._duration:
                 break
 
+    def _wait_for_next_tick(self, next_tick: float) -> None:
+        """Sleep until the supplied *next_tick* timestamp.
+
+        The loop in :meth:`_run_loop` generates a ``next_tick`` value that is
+        always one second ahead of the previous value.  This helper simply
+        performs the ``time.sleep`` calculation and blocks if necessary.
+        """
+
+        now: float = time.monotonic()
+        sleep_for: float = next_tick - now
+        if sleep_for > 0:
+            time.sleep(sleep_for)
+
     def _process_tick(self,
                       elapsed: float,
                       delta: int) -> None:
         """Update metrics and print progress for a single time interval"""
 
         self._delta_history.append(delta)
+        self._update_baseline_and_perf(elapsed, delta)
+        baseline_str, perf_str, remaining = self._format_tick_output(elapsed, delta)
+        self._write_tick_output(remaining, delta, baseline_str, perf_str)
+
+    def _update_baseline_and_perf(self, elapsed: float, delta: int) -> None:
+        """Update baseline metrics and store performance history.
+
+        This method is split from the original :meth:`_process_tick` to keep
+        responsibilities clear: baseline updates are handled in
+        :meth:`_update_baseline`, while performance calculations are added
+        here when the baseline is ready.
+        """
+
         self._update_baseline(elapsed, delta)
+        if self._is_baseline_ready and self._baseline_avg > 0:
+            perf_pct: float = (delta / self._baseline_avg) * 100.0
+            self._perf_history.append(perf_pct)
+            if perf_pct < self._min_perf:
+                self._min_perf = perf_pct
+
+    def _format_tick_output(self, elapsed: float, delta: int) -> tuple[str, str, int]:
+        """Prepare string components for the progress line.
+
+        Returns a tuple of ``(baseline_str, perf_str, remaining_seconds)``.
+        """
 
         remaining: int = max(0, int(self._duration - elapsed))
-
         if self._is_baseline_ready and self._baseline_avg > 0:
             baseline_str: str = f"{self._baseline_avg:,.0f}"
             perf_pct: float = (delta / self._baseline_avg) * 100.0
             perf_str: str = f"{perf_pct:>10.1f}%"
-            self._perf_history.append(perf_pct)
-            if perf_pct < self._min_perf:
-                self._min_perf = perf_pct
         else:
             baseline_str = "Warming/Calc..." if elapsed < self._baseline_end else "No baseline"
             perf_str = "---"
+        return baseline_str, perf_str, remaining
+
+    def _write_tick_output(self, remaining: int, delta: int, baseline_str: str, perf_str: str) -> None:
+        """Render a single progress tick to stdout."""
 
         sys.stdout.write(
             f"\r{remaining:<12} | {delta:<18,} | {baseline_str:<18} | {perf_str:<12}   "
@@ -533,5 +604,5 @@ class CPUStressTester:
 
 
 if __name__ == "__main__":
-    tester = CPUStressTester(duration=100)
+    tester = CPUStressTester(duration=20)
     tester.run()
