@@ -232,6 +232,7 @@ class CPUStressTester:
         self._delta_history.clear()
         self._perf_history.clear()
         self._min_perf          = 100.0
+        self._final_delta       = 0
 
     def _update_baseline(self,
                          elapsed: float,
@@ -353,18 +354,12 @@ class CPUStressTester:
             print(row("Baseline Status:", "Not enough samples collected"))
         print("=" * width)
 
-    def run(self) -> StressTestReport:
-        """Execute the stress test loop and return the summary report.
-
-        Returns:
-            StressTestReport for the completed or interrupted run."""
+    def _setup_test(self) -> None:
+        """Initialize test state and print header."""
 
         self._reset_metrics()
         self._pool.start(batch_size=self._batch_size)
         self._start_time = time.monotonic()
-
-        last_total: int = 0
-        final_delta: int = 0
 
         print(
             f"Starting stress test: {self._pool.worker_count} workers "
@@ -374,55 +369,86 @@ class CPUStressTester:
         print(f"{'Remaining':<12} | {'Delta (Iter/s)':<18} | {'Baseline (Avg)':<18} | {'Perf vs Base':<12}")
         print("-" * 70)
 
+    def _run_loop(self) -> None:
+        """Main timing loop for the stress test."""
+
+        last_total: int = 0
+        next_tick: float = self._start_time + 1.0
+
+        while True:
+            now: float = time.monotonic()
+            sleep_for: float = next_tick - now
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+            next_tick += 1.0
+
+            elapsed: float = time.monotonic() - self._start_time
+            current_total: int = self._pool.read_total()
+            delta: int = max(0, current_total - last_total)
+            last_total = current_total
+            self._final_delta = delta
+
+            self._process_tick(elapsed, delta)
+
+            if elapsed >= self._duration:
+                break
+
+    def _process_tick(self,
+                      elapsed: float,
+                      delta:   int) -> None:
+        """Update metrics and print progress for a single time interval."""
+
+        self._delta_history.append(delta)
+        self._update_baseline(elapsed, delta)
+
+        remaining: int = max(0, int(self._duration - elapsed))
+
+        if self._is_baseline_ready and self._baseline_avg > 0:
+            baseline_str: str = f"{self._baseline_avg:,.0f}"
+            perf_pct: float = (delta / self._baseline_avg) * 100.0
+            perf_str: str = f"{perf_pct:>10.1f}%"
+            self._perf_history.append(perf_pct)
+            if perf_pct < self._min_perf:
+                self._min_perf = perf_pct
+        else:
+            baseline_str = "Warming/Calc..." if elapsed < self._baseline_end else "No baseline"
+            perf_str = "---"
+
+        sys.stdout.write(
+            f"\r{remaining:<12} | {delta:<18,} | {baseline_str:<18} | {perf_str:<12}   "
+        )
+        sys.stdout.flush()
+
+    def _cleanup(self) -> None:
+        """Stop workers and record actual elapsed time."""
+
+        self._pool.stop()
+        self._actual_elapsed = time.monotonic() - self._start_time
+
+    def _finalize_test(self) -> StressTestReport:
+        """Build and print the final report."""
+
+        total_iterations: int = self._pool.read_total()
+        report: StressTestReport = self._build_report(self._final_delta, total_iterations)
+        self._print_report(report)
+        print("Test complete.")
+        return report
+
+    def run(self) -> StressTestReport:
+        """Execute the stress test loop and return the summary report.
+
+        Returns:
+            StressTestReport for the completed or interrupted run."""
+
+        self._setup_test()
         try:
-            next_tick: float = self._start_time + 1.0
-            while True:
-                now: float = time.monotonic()
-                sleep_for: float = next_tick - now
-                if sleep_for > 0:
-                    time.sleep(sleep_for)
-                next_tick += 1.0
-
-                elapsed: float = time.monotonic() - self._start_time
-                current_total: int = self._pool.read_total()
-                delta: int = max(0, current_total - last_total)
-                last_total = current_total
-                final_delta = delta
-                self._delta_history.append(delta)
-
-                self._update_baseline(elapsed, delta)
-
-                remaining: int = max(0, int(self._duration - elapsed))
-                if self._is_baseline_ready and self._baseline_avg > 0:
-                    baseline_str: str = f"{self._baseline_avg:,.0f}"
-                    perf_pct: float = (delta / self._baseline_avg) * 100.0
-                    perf_str: str = f"{perf_pct:>10.1f}%"
-                    self._perf_history.append(perf_pct)
-                    if perf_pct < self._min_perf:
-                        self._min_perf = perf_pct
-                else:
-                    baseline_str = "Warming/Calc..." if elapsed < self._baseline_end else "No baseline"
-                    perf_str = "---"
-
-                sys.stdout.write(
-                    f"\r{remaining:<12} | {delta:<18,} | {baseline_str:<18} | {perf_str:<12}   "
-                )
-                sys.stdout.flush()
-
-                if elapsed >= self._duration:
-                    break
-
+            self._run_loop()
         except KeyboardInterrupt:
             print("\n\nTest interrupted by user.")
         finally:
-            self._pool.stop()
-            self._actual_elapsed = time.monotonic() - self._start_time
-            total_iterations: int = self._pool.read_total()
-            report: StressTestReport = self._build_report(final_delta, total_iterations)
-            self._print_report(report)
-            print("Test complete.")
+            self._cleanup()
 
-        return report
+        return self._finalize_test()
 
 
 if __name__ == "__main__":
