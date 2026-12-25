@@ -588,5 +588,5 @@ class CPUStressTester:
 
 
 if __name__ == "__main__":
-    tester = CPUStressTester(duration=20)
+    tester = CPUStressTester(duration=600)
     tester.run()
