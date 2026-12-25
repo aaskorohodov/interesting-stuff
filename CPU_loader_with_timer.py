@@ -40,23 +40,23 @@ class StressTestReport:
         tail_avg_perf_pct: Average performance during the tail period
         min_perf_pct: Minimum performance relative to baseline"""
 
-    os_name: str
-    python_version: str
-    physical_cores: int
-    logical_threads: int
-    workers: int
-    elapsed_seconds: float
-    total_iterations: int
-    effective_rate: float
-    baseline_speed: float
+    os_name:              str
+    python_version:       str
+    physical_cores:       int
+    logical_threads:      int
+    workers:              int
+    elapsed_seconds:      float
+    total_iterations:     int
+    effective_rate:       float
+    baseline_speed:       float
     final_interval_speed: int
-    min_rate: int | None
-    median_rate: float | None
-    max_rate: int | None
-    jitter_cv_pct: float | None
-    avg_perf_pct: float | None
-    tail_avg_perf_pct: float | None
-    min_perf_pct: float | None
+    min_rate:             int | None
+    median_rate:          float | None
+    max_rate:             int | None
+    jitter_cv_pct:        float | None
+    avg_perf_pct:         float | None
+    tail_avg_perf_pct:    float | None
+    min_perf_pct:         float | None
 
 
 class _WorkerPool:
@@ -85,9 +85,9 @@ class _WorkerPool:
 
     @staticmethod
     def _worker_loop(worker_id:      int,
-                     counts:         CounterArray,
-                     stop_flag:      StopFlag,
-                     batch_size:     int) -> None:
+                      counts:         CounterArray,
+                      stop_flag:      StopFlag,
+                      batch_size:     int) -> None:
         """Run a tight CPU-bound loop, publishing progress per batch
 
         Args:
@@ -194,10 +194,9 @@ class CPUStressTester:
 
     @staticmethod
     def _row(label: str, value: str, val_w: int = 25) -> str:
-        """Format a table row.
+        """Format a table row
         ``label`` is left‑aligned in 32‑character width, ``value`` is right‑aligned in
-        ``val_w`` characters.
-        """
+        ``val_w`` characters"""
         return f"{label:<32} {value:>{val_w}}"
 
     """Stress-tests the CPU with lock-free per-worker counters and tracks stability
@@ -373,7 +372,7 @@ class CPUStressTester:
         Returns:
             Populated StressTestReport dataclass"""
 
-        elapsed: float = max(self._actual_elapsed, 1e-9)
+        elapsed:        float = max(self._actual_elapsed, 1e-9)
         effective_rate: float = total_iterations / elapsed
 
         rate_metrics: dict[str, Any] = self._calculate_rate_metrics()
@@ -400,21 +399,20 @@ class CPUStressTester:
         )
 
     def _print_report(self, report: StressTestReport) -> None:
-        """Pretty-print a :class:`~StressTestReport` instance.
-        """
+        """Pretty-print a :class:`~StressTestReport` instance"""
+
         width = 58
         val_w = 25
         # Delegate to sub‑methods for readability
         CPUStressTester._print_header(report, width, val_w)
         CPUStressTester._print_rate_section(report, width, val_w)
         CPUStressTester._print_perf_section(report, width, val_w)
-        CPUStressTester._print_footer(width)
-        CPUStressTester._print_footer(width)
 
     # ---------------------------------------------------------------------
     @staticmethod
     def _print_header(report: StressTestReport, width: int, val_w: int) -> None:
-        """Print the initial block of the report."""
+        """Print the initial block of the report"""
+
         print("\n" + "=" * width)
         print(f"{'STRESS TEST SUMMARY':^{width}}")
         print("=" * width)
@@ -428,7 +426,8 @@ class CPUStressTester:
 
     @staticmethod
     def _print_rate_section(report: StressTestReport, width: int, val_w: int) -> None:
-        """Print the rate statistics if they are available."""
+        """Print the rate statistics if they are available"""
+
         if report.min_rate is not None and report.median_rate is not None and report.max_rate is not None:
             print("-" * width)
             print(
@@ -443,7 +442,7 @@ class CPUStressTester:
 
     @staticmethod
     def _print_perf_section(report: StressTestReport, width: int, val_w: int) -> None:
-        """Print performance metrics or a baseline status message."""
+        """Print performance metrics or a baseline status message"""
         print("-" * width)
         if (
                 report.avg_perf_pct is not None
@@ -458,18 +457,6 @@ class CPUStressTester:
         else:
             print(CPUStressTester._row("Baseline Status:", "Not enough samples collected", val_w))
         print("=" * width)
-
-    @staticmethod
-    def _print_footer(width: int) -> None:
-        """Placeholder for any footer logic.
-
-        The original implementation printed the final separator line in
-        :py:meth:`_print_perf_section`.  The method is kept to preserve the
-        refactoring structure and to allow future extension without
-        touching the main report logic.
-        """
-        # No additional output is needed currently.
-        pass
 
     def _setup_test(self) -> None:
         """Initialize test state and print header"""
@@ -509,12 +496,11 @@ class CPUStressTester:
                 break
 
     def _wait_for_next_tick(self, next_tick: float) -> None:
-        """Sleep until the supplied *next_tick* timestamp.
+        """Sleep until the supplied *next_tick* timestamp
 
         The loop in :meth:`_run_loop` generates a ``next_tick`` value that is
         always one second ahead of the previous value.  This helper simply
-        performs the ``time.sleep`` calculation and blocks if necessary.
-        """
+        performs the ``time.sleep`` calculation and blocks if necessary"""
 
         now: float = time.monotonic()
         sleep_for: float = next_tick - now
@@ -532,13 +518,12 @@ class CPUStressTester:
         self._write_tick_output(remaining, delta, baseline_str, perf_str)
 
     def _update_baseline_and_perf(self, elapsed: float, delta: int) -> None:
-        """Update baseline metrics and store performance history.
+        """Update baseline metrics and store performance history
 
         This method is split from the original :meth:`_process_tick` to keep
         responsibilities clear: baseline updates are handled in
         :meth:`_update_baseline`, while performance calculations are added
-        here when the baseline is ready.
-        """
+        here when the baseline is ready"""
 
         self._update_baseline(elapsed, delta)
         if self._is_baseline_ready and self._baseline_avg > 0:
@@ -548,10 +533,9 @@ class CPUStressTester:
                 self._min_perf = perf_pct
 
     def _format_tick_output(self, elapsed: float, delta: int) -> tuple[str, str, int]:
-        """Prepare string components for the progress line.
+        """Prepare string components for the progress line
 
-        Returns a tuple of ``(baseline_str, perf_str, remaining_seconds)``.
-        """
+        Returns a tuple of ``(baseline_str, perf_str, remaining_seconds)``"""
 
         remaining: int = max(0, int(self._duration - elapsed))
         if self._is_baseline_ready and self._baseline_avg > 0:
@@ -564,7 +548,7 @@ class CPUStressTester:
         return baseline_str, perf_str, remaining
 
     def _write_tick_output(self, remaining: int, delta: int, baseline_str: str, perf_str: str) -> None:
-        """Render a single progress tick to stdout."""
+        """Render a single progress tick to stdout"""
 
         sys.stdout.write(
             f"\r{remaining:<12} | {delta:<18,} | {baseline_str:<18} | {perf_str:<12}   "
