@@ -14,33 +14,28 @@ CounterArray = Any
 StopFlag = Any
 
 
-def get_physical_core_count() -> int:
-    """Best-effort physical core count; falls back to logical CPU count."""
-
-    logical: int = max(1, os.cpu_count() or 1)
-    if platform.system() == "Windows":
-        try:
-            command: list[str] = [
-                "powershell",
-                "-NoProfile",
-                "-Command",
-                (
-                    "(Get-CimInstance -ClassName Win32_Processor "
-                    "| Measure-Object -Property NumberOfCores -Sum).Sum"
-                ),
-            ]
-            output: str = subprocess.check_output(command, text=True, timeout=3).strip()
-            cores: int = int(output)
-            if cores > 0:
-                return cores
-        except Exception:
-            pass
-    return logical
-
-
 @dataclass(frozen=True)
 class StressTestReport:
-    """Immutable summary metrics produced after a stress test run."""
+    """Immutable summary metrics produced after a stress test run
+
+    Attributes:
+        os_name: Name of the operating system
+        python_version: Python interpreter version string
+        physical_cores: Number of physical CPU cores
+        logical_threads: Number of logical CPU threads
+        workers: Number of worker processes used
+        elapsed_seconds: Total time elapsed during the test
+        total_iterations: Total number of iterations performed
+        effective_rate: Average iterations per second
+        baseline_speed: Average iterations per second during baseline period
+        final_interval_speed: Iterations per second in the last interval
+        min_rate: Minimum iterations per second observed
+        median_rate: Median iterations per second observed
+        max_rate: Maximum iterations per second observed
+        jitter_cv_pct: Coefficient of variation for rate jitter
+        avg_perf_pct: Average performance relative to baseline
+        tail_avg_perf_pct: Average performance during the tail period
+        min_perf_pct: Minimum performance relative to baseline"""
 
     os_name: str
     python_version: str
@@ -62,14 +57,14 @@ class StressTestReport:
 
 
 class _WorkerPool:
-    """Encapsulates worker processes and lock-free shared counter state."""
+    """Encapsulates worker processes and lock-free shared counter state"""
 
     def __init__(self,
                  worker_count: int) -> None:
-        """Initialize shared memory slots for worker counters and stop flag.
+        """Initialize shared memory slots for worker counters and stop flag
 
         Args:
-            worker_count: Number of worker processes to manage."""
+            worker_count: Number of worker processes to manage"""
 
         self._worker_count: int            = max(1, worker_count)
         self._counts:       CounterArray   = RawArray(ctypes.c_ulonglong, self._worker_count)
@@ -78,7 +73,10 @@ class _WorkerPool:
 
     @property
     def worker_count(self) -> int:
-        """Return the number of configured workers."""
+        """Return the number of configured workers
+
+        Returns:
+            The number of worker processes"""
 
         return self._worker_count
 
@@ -87,13 +85,15 @@ class _WorkerPool:
                      counts:         CounterArray,
                      stop_flag:      StopFlag,
                      batch_size:     int) -> None:
-        """Run a tight CPU-bound loop, publishing progress per batch.
+        """Run a tight CPU-bound loop, publishing progress per batch
 
         Args:
-            worker_id: Slot index in the shared counter array.
-            counts: Shared array holding per-worker iteration totals.
-            stop_flag: Shared byte flag signaling workers to exit.
-            batch_size: Iterations per inner compute batch."""
+            worker_id: Slot index in the shared counter array
+            counts: Shared array holding per-worker iteration totals
+            stop_flag: Shared byte flag signaling workers to exit
+            batch_size: Iterations per inner compute batch
+        Returns:
+            None"""
 
         local_count: int = 0
         accumulator: int = 1 + worker_id
@@ -109,7 +109,12 @@ class _WorkerPool:
 
     def start(self,
               batch_size: int = 1_000_000) -> None:
-        """Spawn all worker processes and reset counters."""
+        """Spawn all worker processes and reset counters
+
+        Args:
+            batch_size: Iterations per worker batch before checking stop flag
+        Returns:
+            None"""
 
         self.stop()
         self._stop_flag.value = 0
@@ -124,7 +129,10 @@ class _WorkerPool:
             self._processes.append(process)
 
     def read_total(self) -> int:
-        """Return the sum of iterations across all workers."""
+        """Return the sum of iterations across all workers
+
+        Returns:
+            The total number of iterations performed by all workers"""
 
         total: int = 0
         for index in range(self._worker_count):
@@ -133,10 +141,12 @@ class _WorkerPool:
 
     def stop(self,
              join_timeout: float = 3.0) -> None:
-        """Signal workers to stop and reap any lingering processes.
+        """Signal workers to stop and reap any lingering processes
 
         Args:
-            join_timeout: Seconds to wait for graceful exit before terminate."""
+            join_timeout: Seconds to wait for graceful exit before terminate
+        Returns:
+            None"""
 
         if not self._processes:
             return
@@ -151,13 +161,41 @@ class _WorkerPool:
 
 
 class CPUStressTester:
-    """Stress-tests the CPU with lock-free per-worker counters and tracks stability.
+
+    @staticmethod
+    def get_physical_core_count() -> int:
+        """Best-effort physical core count; falls back to logical CPU count
+
+        Returns:
+            The number of physical CPU cores"""
+
+        logical: int = max(1, os.cpu_count() or 1)
+        if platform.system() == "Windows":
+            try:
+                command: list[str] = [
+                    "powershell",
+                    "-NoProfile",
+                    "-Command",
+                    (
+                        "(Get-CimInstance -ClassName Win32_Processor "
+                        "| Measure-Object -Property NumberOfCores -Sum).Sum"
+                    ),
+                ]
+                output: str = subprocess.check_output(command, text=True, timeout=3).strip()
+                cores:  int = int(output)
+                if cores > 0:
+                    return cores
+            except Exception:
+                pass
+        return logical
+
+    """Stress-tests the CPU with lock-free per-worker counters and tracks stability
 
     Attributes:
-        _duration: Target test runtime in seconds.
-        _physical_cores: Detected physical CPU core count.
-        _logical_threads: Detected logical CPU thread count.
-        _pool: Encapsulated worker process pool."""
+        _duration: Target test runtime in seconds
+        _physical_cores: Detected physical CPU core count
+        _logical_threads: Detected logical CPU thread count
+        _pool: Encapsulated worker process pool"""
 
     def __init__(self,
                  duration:          int,
@@ -166,18 +204,18 @@ class CPUStressTester:
                  baseline_fraction: float      = 0.15,
                  tail_fraction:     float      = 0.20,
                  batch_size:        int        = 1_000_000) -> None:
-        """Initialize the stress tester configuration and tracking state.
+        """Initialize the stress tester configuration and tracking state
 
         Args:
-            duration: Target runtime in seconds.
-            workers: Explicit worker count, or None to use all logical threads.
-            warmup_seconds: Initial period excluded from baseline averaging.
-            baseline_fraction: Fraction of duration defining baseline end.
-            tail_fraction: Trailing fraction of samples used for sustained drop.
-            batch_size: Iterations per worker batch before checking stop flag."""
+            duration: Target runtime in seconds
+            workers: Explicit worker count, or None to use all logical threads
+            warmup_seconds: Initial period excluded from baseline averaging
+            baseline_fraction: Fraction of duration defining baseline end
+            tail_fraction: Trailing fraction of samples used for sustained drop
+            batch_size: Iterations per worker batch before checking stop flag"""
 
         self._duration:        int   = max(1, int(duration))
-        self._physical_cores:  int   = get_physical_core_count()
+        self._physical_cores:  int   = self.get_physical_core_count()
         self._logical_threads: int   = max(1, os.cpu_count() or 1)
         worker_count:          int   = max(1, int(workers)) if workers is not None else self._logical_threads
         self._batch_size:      int   = max(1, int(batch_size))
@@ -201,27 +239,40 @@ class CPUStressTester:
         self._delta_history: list[int]   = []
         self._perf_history:  list[float] = []
         self._min_perf:      float       = 100.0
+        self._final_delta:   int         = 0
 
     @property
     def physical_cores(self) -> int:
-        """Return detected physical core count."""
+        """Return detected physical core count
+
+        Returns:
+            The number of physical CPU cores"""
 
         return self._physical_cores
 
     @property
     def logical_threads(self) -> int:
-        """Return detected logical thread count."""
+        """Return detected logical thread count
+
+        Returns:
+            The number of logical CPU threads"""
 
         return self._logical_threads
 
     @property
     def worker_count(self) -> int:
-        """Return active worker count."""
+        """Return active worker count
+
+        Returns:
+            The number of worker processes"""
 
         return self._pool.worker_count
 
     def _reset_metrics(self) -> None:
-        """Reset per-run baseline and history accumulators."""
+        """Reset per-run baseline and history accumulators
+
+        Returns:
+            None"""
 
         self._start_time        = 0.0
         self._actual_elapsed    = 0.0
@@ -236,12 +287,14 @@ class CPUStressTester:
 
     def _update_baseline(self,
                          elapsed: float,
-                         delta:   int) -> None:
-        """Accumulate baseline samples after warm-up and finalize once ready.
+                         delta: int) -> None:
+        """Accumulate baseline samples after warm-up and finalize once ready
 
         Args:
-            elapsed: Seconds elapsed since test start.
-            delta: Iterations completed in the latest interval."""
+            elapsed: Seconds elapsed since test start
+            delta: Iterations completed in the latest interval
+        Returns:
+            None"""
 
         if delta <= 0:
             return
@@ -252,20 +305,11 @@ class CPUStressTester:
             self._baseline_avg = self._baseline_sum / self._baseline_samples
             self._is_baseline_ready = True
 
-    def _build_report(self,
-                      final_delta:      int,
-                      total_iterations: int) -> StressTestReport:
-        """Compute summary statistics from collected samples.
-
-        Args:
-            final_delta: Iterations recorded in the final interval.
-            total_iterations: Cumulative iterations across all workers.
+    def _calculate_rate_metrics(self) -> dict[str, Any]:
+        """Calculate min, max, median, and jitter of the iteration rates
 
         Returns:
-            Populated StressTestReport dataclass."""
-
-        elapsed: float = max(self._actual_elapsed, 1e-9)
-        effective_rate: float = total_iterations / elapsed
+            Dictionary containing rate metrics"""
 
         min_rate:    int | None   = min(self._delta_history) if self._delta_history else None
         max_rate:    int | None   = max(self._delta_history) if self._delta_history else None
@@ -277,15 +321,52 @@ class CPUStressTester:
             if mean_delta > 0:
                 jitter_cv_pct = (statistics.stdev(self._delta_history) / mean_delta) * 100.0
 
+        return {
+            "min":    min_rate,
+            "max":    max_rate,
+            "median": median_rate,
+            "jitter": jitter_cv_pct
+        }
+
+    def _calculate_perf_metrics(self) -> dict[str, Any]:
+        """Calculate average, tail, and minimum performance relative to baseline
+
+        Returns:
+            Dictionary containing performance metrics"""
+
         avg_perf_pct:      float | None = None
         tail_avg_perf_pct: float | None = None
         min_perf_pct:      float | None = None
 
         if self._perf_history:
-            avg_perf_pct = sum(self._perf_history) / len(self._perf_history)
-            tail_count: int = max(1, int(len(self._perf_history) * self._tail_fraction))
-            tail_avg_perf_pct = sum(self._perf_history[-tail_count:]) / tail_count
-            min_perf_pct = self._min_perf
+            avg_perf_pct:      float = sum(self._perf_history) / len(self._perf_history)
+            tail_count:        int = max(1, int(len(self._perf_history) * self._tail_fraction))
+            tail_avg_perf_pct: float = sum(self._perf_history[-tail_count:]) / tail_count
+            min_perf_pct:      float = self._min_perf
+
+        return {
+            "avg":  avg_perf_pct,
+            "tail": tail_avg_perf_pct,
+            "min":  min_perf_pct
+        }
+
+    def _build_report(self,
+                      final_delta:      int,
+                      total_iterations: int) -> StressTestReport:
+        """Compute summary statistics from collected samples
+
+        Args:
+            final_delta: Iterations recorded in the final interval
+            total_iterations: Cumulative iterations across all workers
+
+        Returns:
+            Populated StressTestReport dataclass"""
+
+        elapsed: float = max(self._actual_elapsed, 1e-9)
+        effective_rate: float = total_iterations / elapsed
+
+        rate_metrics: dict[str, Any] = self._calculate_rate_metrics()
+        perf_metrics: dict[str, Any] = self._calculate_perf_metrics()
 
         return StressTestReport(
             os_name=platform.system(),
@@ -298,18 +379,18 @@ class CPUStressTester:
             effective_rate=effective_rate,
             baseline_speed=self._baseline_avg,
             final_interval_speed=final_delta,
-            min_rate=min_rate,
-            median_rate=median_rate,
-            max_rate=max_rate,
-            jitter_cv_pct=jitter_cv_pct,
-            avg_perf_pct=avg_perf_pct,
-            tail_avg_perf_pct=tail_avg_perf_pct,
-            min_perf_pct=min_perf_pct,
+            min_rate=rate_metrics["min"],
+            median_rate=rate_metrics["median"],
+            max_rate=rate_metrics["max"],
+            jitter_cv_pct=rate_metrics["jitter"],
+            avg_perf_pct=perf_metrics["avg"],
+            tail_avg_perf_pct=perf_metrics["tail"],
+            min_perf_pct=perf_metrics["min"],
         )
 
     @staticmethod
     def _print_report(report: StressTestReport) -> None:
-        """Print a formatted summary report to stdout."""
+        """Print a formatted summary report to stdout"""
 
         width = 58
         val_w = 25
@@ -355,7 +436,7 @@ class CPUStressTester:
         print("=" * width)
 
     def _setup_test(self) -> None:
-        """Initialize test state and print header."""
+        """Initialize test state and print header"""
 
         self._reset_metrics()
         self._pool.start(batch_size=self._batch_size)
@@ -370,7 +451,7 @@ class CPUStressTester:
         print("-" * 70)
 
     def _run_loop(self) -> None:
-        """Main timing loop for the stress test."""
+        """Main timing loop for the stress test"""
 
         last_total: int = 0
         next_tick: float = self._start_time + 1.0
@@ -395,8 +476,8 @@ class CPUStressTester:
 
     def _process_tick(self,
                       elapsed: float,
-                      delta:   int) -> None:
-        """Update metrics and print progress for a single time interval."""
+                      delta: int) -> None:
+        """Update metrics and print progress for a single time interval"""
 
         self._delta_history.append(delta)
         self._update_baseline(elapsed, delta)
@@ -420,13 +501,13 @@ class CPUStressTester:
         sys.stdout.flush()
 
     def _cleanup(self) -> None:
-        """Stop workers and record actual elapsed time."""
+        """Stop workers and record actual elapsed time"""
 
         self._pool.stop()
         self._actual_elapsed = time.monotonic() - self._start_time
 
     def _finalize_test(self) -> StressTestReport:
-        """Build and print the final report."""
+        """Build and print the final report"""
 
         total_iterations: int = self._pool.read_total()
         report: StressTestReport = self._build_report(self._final_delta, total_iterations)
@@ -435,10 +516,10 @@ class CPUStressTester:
         return report
 
     def run(self) -> StressTestReport:
-        """Execute the stress test loop and return the summary report.
+        """Execute the stress test loop and return the summary report
 
         Returns:
-            StressTestReport for the completed or interrupted run."""
+            StressTestReport for the completed or interrupted run"""
 
         self._setup_test()
         try:
